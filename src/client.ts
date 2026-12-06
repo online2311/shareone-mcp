@@ -523,11 +523,16 @@ export class ShareOneClient {
       if (options.watermark !== undefined) confirmPayload.watermark = options.watermark;
       if (options.customSlug !== undefined) confirmPayload.custom_slug = options.customSlug;
 
-      return this.requestJson('/api/v1/files/confirm', {
+      const confirmed = await this.requestJson('/api/v1/files/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(confirmPayload),
       });
+      return {
+        ...confirmed,
+        upload_mode: 'direct',
+        ...(uploadType ? { upload_type: uploadType } : {}),
+      };
     } catch (error) {
       if (error instanceof ShareOneError && shouldFallbackToMultipart(error)) {
         return this.uploadMultipart(data, filename, contentType, options);
@@ -560,11 +565,15 @@ export class ShareOneClient {
     if (options.idempotencyKey) {
       headers['Idempotency-Key'] = options.idempotencyKey;
     }
-    return this.requestJson('/api/v1/files', {
+    const uploaded = await this.requestJson('/api/v1/files', {
       method: 'POST',
       headers,
       body: multipart.body,
     });
+    return {
+      ...uploaded,
+      upload_mode: 'multipart',
+    };
   }
 
   async updateMetadata(options: MetadataOptions): Promise<ShareOneJson> {
