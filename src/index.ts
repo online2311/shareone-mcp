@@ -30,7 +30,12 @@ function checkBearerAuth(
 
 async function startStdio(): Promise<void> {
   const server = createConfiguredServer();
-  const transport = new StdioServerTransport();
+  // Default SDK stdio buffer is 10 MiB; raise it so shareone_submit_data can
+  // receive slightly-over-limit page bodies and return PAYLOAD_TOO_LARGE instead
+  // of closing the transport mid-message.
+  const transport = new StdioServerTransport(process.stdin, process.stdout, {
+    maxBufferSize: 24 * 1024 * 1024,
+  });
   await server.connect(transport);
 }
 

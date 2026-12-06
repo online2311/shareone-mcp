@@ -24,6 +24,8 @@
 | `MCP_PORT` | HTTP 端口 | `3100` |
 | `MCP_AUTH_TOKEN` | 可选；设置后 `/mcp` 需要 `Authorization: Bearer <token>` | 空 |
 
+stdio 传输的读缓冲默认提高到 **24 MiB**（SDK 默认 10 MiB），以便略超 16 MiB 的页面提交能返回 `PAYLOAD_TOO_LARGE`，而不是直接断开连接。
+
 ## 快速开始
 
 ```bash
@@ -98,6 +100,20 @@ npm run build
 ```
 
 测试使用 mock `fetch`，不发起真实线上调用。
+
+## 真实 API 冒烟测试
+
+`scripts/live-test.mjs` 通过 MCP Client 在 **stdio** 与 **HTTP（127.0.0.1）** 两种传输下，对四个工具做端到端调用（创建/更新/幂等/远程刷新/元数据/错误路径），并用 HTTP GET / `public-fetch` 校验分享可读性。脚本只从环境变量读取密钥，**不会**把 Key 写进文件或日志。
+
+```bash
+npm run build
+export SHAREONE_API_KEY=your_api_key_here
+# 可选：SHAREONE_BASE_URL=https://s.shareone.vip
+# 可选：LIVE_TRANSPORTS=stdio,http   MCP_PORT=3210
+npm run test:live
+```
+
+默认探测 `https://s.shareone.vip`；若该地址对该 Key 鉴权失败，脚本会回退到 `https://shareone.app`。结束后尽量 `DELETE /api/v1/pages/{share_id}` 清理页面分享（文件分享当前无公开 DELETE，会在输出中列出）。
 
 ## License
 

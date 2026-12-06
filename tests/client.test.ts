@@ -153,6 +153,8 @@ describe('ShareOneClient binary', () => {
       contentType: 'application/pdf',
     });
     expect(result.share_id).toBe('bin1');
+    expect(result.upload_mode).toBe('direct');
+    expect(result.upload_type).toBe('azure');
     expect(calls.map((c) => c.method)).toEqual(['POST', 'PUT', 'POST']);
   });
 
@@ -180,11 +182,13 @@ describe('ShareOneClient binary', () => {
     });
 
     const client = new ShareOneClient({ apiKey: 'k', fetchImpl });
-    await client.submitBinary(Buffer.from('IMG'), {
+    const result = await client.submitBinary(Buffer.from('IMG'), {
       filename: 'a.png',
       contentType: 'image/png',
     });
     expect(calls).toHaveLength(3);
+    expect(result.upload_mode).toBe('direct');
+    expect(result.upload_type).toBe('s3');
   });
 
   it('falls back to multipart on direct-upload 400', async () => {
@@ -212,6 +216,7 @@ describe('ShareOneClient binary', () => {
       filename: 'a.bin',
     });
     expect(result.share_id).toBe('fallback1');
+    expect(result.upload_mode).toBe('multipart');
     expect(calls).toHaveLength(2);
   });
 
@@ -225,12 +230,13 @@ describe('ShareOneClient binary', () => {
     });
 
     const client = new ShareOneClient({ apiKey: 'k', fetchImpl });
-    await client.submitBinary(Buffer.from('X'), {
+    const result = await client.submitBinary(Buffer.from('X'), {
       filename: 'a.bin',
       idempotencyKey: 'idem-bin',
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain('/api/v1/files');
+    expect(result.upload_mode).toBe('multipart');
   });
 });
 
