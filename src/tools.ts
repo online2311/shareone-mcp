@@ -6,6 +6,7 @@ import {
   ShareOneError,
   type ShareOneJson,
 } from './client.js';
+import { registerShareOneGuidance } from './guidance.js';
 
 const TEXT_EXTENSIONS = new Set(['.html', '.htm', '.md', '.txt']);
 
@@ -372,6 +373,7 @@ export function createConfiguredServer(
     name: 'shareone-mcp',
     version: '0.1.0',
   });
+  registerShareOneGuidance(server);
   registerShareOneTools(server, clientFactory);
   return server;
 }

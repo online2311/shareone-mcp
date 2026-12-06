@@ -105,7 +105,8 @@ async function startHttp(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const transport = (readEnv('MCP_TRANSPORT', 'http') || 'http').toLowerCase();
+  // Default stdio so `npx -y @online2311/shareone-mcp` works with MCP clients.
+  const transport = (readEnv('MCP_TRANSPORT', 'stdio') || 'stdio').toLowerCase();
   if (transport === 'stdio') {
     await startStdio();
     return;

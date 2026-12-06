@@ -1,8 +1,57 @@
 # shareone-mcp
 
-面向「数据提交」的无状态 [Model Context Protocol](https://modelcontextprotocol.io) 服务：把 ShareOne 的文本页 / 二进制 / 远程源 / 元数据更新封装成 4 个 MCP 工具。
+面向「数据提交」的无状态 [Model Context Protocol](https://modelcontextprotocol.io) 服务：把 ShareOne 的文本页 / 二进制 / 远程源 / 元数据更新封装成 4 个 MCP 工具，并附带可被 [`npx skills`](https://github.com/vercel-labs/skills) 发现的 Agent Skill。
 
 基于 TypeScript + `@modelcontextprotocol/sdk` + Zod + Express，Node.js 20+，使用原生 `fetch` / `Buffer`，内存优先，不引入 Sudowork 代理、交互式绑定、二维码或评论监听。
+
+npm 包：[`@online2311/shareone-mcp`](https://www.npmjs.com/package/@online2311/shareone-mcp)
+
+## 安装
+
+### 1) MCP（推荐：`npx`）
+
+在 Cursor / Claude Desktop / 其他 MCP 客户端的配置里：
+
+```json
+{
+  "mcpServers": {
+    "shareone": {
+      "command": "npx",
+      "args": ["-y", "@online2311/shareone-mcp"],
+      "env": {
+        "SHAREONE_API_KEY": "your_api_key_here"
+      }
+    }
+  }
+}
+```
+
+Cursor 也可显式加上 `"type": "stdio"`。默认传输为 **stdio**；仅在需要 HTTP 时设置 `MCP_TRANSPORT=http`。
+
+可选环境变量：`SHAREONE_BASE_URL`（默认 `https://s.shareone.vip`）。
+
+### 2) Agent Skill（`npx skills add`）
+
+仓库布局符合 Vercel skills CLI：`skills/shareone-mcp/SKILL.md`（frontmatter 含 `name` / `description`）。
+
+```bash
+# 从 GitHub（合并到 main 后）
+npx skills add online2311/shareone-mcp
+
+# 指定 skill / agent / 非交互
+npx skills add online2311/shareone-mcp --skill shareone-mcp -a cursor -y
+
+# 全局安装
+npx skills add online2311/shareone-mcp -g --skill shareone-mcp -y
+```
+
+也支持本地路径：`npx skills add ./path/to/shareone-mcp --skill shareone-mcp -a cursor -y`。
+
+### 3) 两者配合
+
+1. 用上面的 `mcp.json` 拉起 `@online2311/shareone-mcp`，并设置 `SHAREONE_API_KEY`。
+2. 用 `npx skills add online2311/shareone-mcp` 把使用指引装进 Agent。
+3. Agent 按 skill 路由意图，实际动作走 MCP 的 4 个 tools；也可读取 MCP prompt `shareone_usage` 或 resource `shareone://docs/skill`。
 
 ## 工具
 
@@ -13,20 +62,25 @@
 | `shareone_submit_remote_source` | `remote_url` 创建/更新，或 `refresh_only` 刷新已绑定分享 |
 | `shareone_update_metadata` | 更新密码 / 水印 / slug / 开关；`auto` 路由可回退到 files |
 
+另暴露：
+
+- Prompt：`shareone_usage`
+- Resource：`shareone://docs/skill`（与 `skills/shareone-mcp/SKILL.md` 同文）
+
 ## 环境变量
 
 | 变量 | 说明 | 默认 |
 | --- | --- | --- |
-| `SHAREONE_API_KEY` | ShareOne API Key（请求头 `X-API-Key`） | 必填 |
+| `SHAREONE_API_KEY` | ShareOne API Key（请求头 `X-API-Key`） | 必填（调用工具时） |
 | `SHAREONE_BASE_URL` | API 根地址 | `https://s.shareone.vip` |
-| `MCP_TRANSPORT` | `http` 或 `stdio` | `http` |
+| `MCP_TRANSPORT` | `stdio` 或 `http` | `stdio` |
 | `MCP_BIND_HOST` | HTTP 绑定地址 | `127.0.0.1` |
 | `MCP_PORT` | HTTP 端口 | `3100` |
 | `MCP_AUTH_TOKEN` | 可选；设置后 `/mcp` 需要 `Authorization: Bearer <token>` | 空 |
 
 stdio 传输的读缓冲默认提高到 **24 MiB**（SDK 默认 10 MiB），以便略超 16 MiB 的页面提交能返回 `PAYLOAD_TOO_LARGE`，而不是直接断开连接。
 
-## 快速开始
+## 快速开始（开发）
 
 ```bash
 cp .env.example .env
@@ -36,29 +90,11 @@ npm install
 npm run build
 npm test
 
-# HTTP（默认）
-MCP_TRANSPORT=http SHAREONE_API_KEY=... npm start
+# stdio（默认）
+SHAREONE_API_KEY=... npm start
 
-# stdio（供本地 MCP 客户端拉起）
-MCP_TRANSPORT=stdio SHAREONE_API_KEY=... npm run start:stdio
-```
-
-### Cursor / MCP 客户端配置示例（stdio）
-
-```json
-{
-  "mcpServers": {
-    "shareone": {
-      "command": "node",
-      "args": ["/absolute/path/to/shareone-mcp/dist/index.js"],
-      "env": {
-        "MCP_TRANSPORT": "stdio",
-        "SHAREONE_API_KEY": "your_api_key_here",
-        "SHAREONE_BASE_URL": "https://s.shareone.vip"
-      }
-    }
-  }
-}
+# HTTP
+MCP_TRANSPORT=http SHAREONE_API_KEY=... npm run start:http
 ```
 
 ### HTTP 模式
@@ -84,12 +120,13 @@ curl -sS http://127.0.0.1:3100/healthz
 - 元数据：先 pages；**404** 或 skill 中的 400「only for HTML/Markdown…」时回退 `/api/v1/files/{share_id}`
 - 工具失败：`isError: true`，并原样透传 ShareOne JSON 错误体（含 `error_code` / `detail`）
 
-### 与 skill 默认值的差异
+### 与完整 skill 默认值的差异
 
-| 项 | skill 源码 | 本服务 |
+| 项 | `sudoprivacy/shareone-skill` | 本服务 |
 | --- | --- | --- |
-| 默认 `SHAREONE_BASE_URL` | `https://shareone.app` | `https://s.shareone.vip`（任务指定；二者均在信任 origin 列表） |
-| 元数据回退条件 | 已知 `/s` `/md` 前缀时不回退；裸 ref 时按 400 文案回退 | **auto**：page 类/裸 ref 先 pages，**404 或 400 文案**再回退 files；`/pdf` 等直接 files |
+| 默认 `SHAREONE_BASE_URL` | `https://shareone.app` | `https://s.shareone.vip` |
+| 能力面 | 发布/下载/评论/账号/协作者/二维码等 | 仅数据提交四通道 + 元数据 |
+| 元数据回退 | 已知前缀策略 | **auto**：page/裸 ref 先 pages，404 或 400 文案再回退 files |
 
 ## 开发
 
@@ -103,17 +140,11 @@ npm run build
 
 ## 真实 API 冒烟测试
 
-`scripts/live-test.mjs` 通过 MCP Client 在 **stdio** 与 **HTTP（127.0.0.1）** 两种传输下，对四个工具做端到端调用（创建/更新/幂等/远程刷新/元数据/错误路径），并用 HTTP GET / `public-fetch` 校验分享可读性。脚本只从环境变量读取密钥，**不会**把 Key 写进文件或日志。
-
 ```bash
 npm run build
 export SHAREONE_API_KEY=your_api_key_here
-# 可选：SHAREONE_BASE_URL=https://s.shareone.vip
-# 可选：LIVE_TRANSPORTS=stdio,http   MCP_PORT=3210
 npm run test:live
 ```
-
-默认探测 `https://s.shareone.vip`；若该地址对该 Key 鉴权失败，脚本会回退到 `https://shareone.app`。结束后尽量 `DELETE /api/v1/pages/{share_id}` 清理页面分享（文件分享当前无公开 DELETE，会在输出中列出）。
 
 ## License
 

@@ -29,6 +29,31 @@ describe('MCP tools', () => {
     await server.close();
   });
 
+  it('exposes shareone usage prompt and skill resource', async () => {
+    const { client, server } = await withConnectedClient(
+      () => new ShareOneClient({ apiKey: 'k', fetchImpl: async () => new Response('{}') }),
+    );
+
+    const prompts = await client.listPrompts();
+    expect(prompts.prompts.map((p) => p.name)).toContain('shareone_usage');
+    const prompt = await client.getPrompt({ name: 'shareone_usage' });
+    const promptText = String(
+      (prompt.messages[0]?.content as { text?: string } | undefined)?.text || '',
+    );
+    expect(promptText).toContain('shareone_submit_data');
+    expect(promptText).toContain('@online2311/shareone-mcp');
+
+    const resources = await client.listResources();
+    expect(resources.resources.map((r) => r.uri)).toContain('shareone://docs/skill');
+    const resource = await client.readResource({ uri: 'shareone://docs/skill' });
+    const resourceText = String(resource.contents[0]?.text || '');
+    expect(resourceText).toContain('shareone_submit_binary');
+    expect(resourceText).toContain('idempotency_key');
+
+    await client.close();
+    await server.close();
+  });
+
   it('rejects refresh_only without share_id', async () => {
     const { client, server } = await withConnectedClient(
       () => new ShareOneClient({ apiKey: 'k', fetchImpl: async () => new Response('{}') }),
