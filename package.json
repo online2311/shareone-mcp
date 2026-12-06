@@ -1,5 +1,5 @@
 {
-  "name": "shareone-mcp",
+  "name": "@online2311/shareone-mcp",
   "version": "0.1.0",
   "description": "Stateless ShareOne data-submit MCP server",
   "type": "module",
@@ -9,10 +9,19 @@
   "bin": {
     "shareone-mcp": "./dist/index.js"
   },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "skills"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run build",
     "start": "node dist/index.js",
-    "start:stdio": "MCP_TRANSPORT=stdio node dist/index.js",
+    "start:stdio": "node dist/index.js",
     "start:http": "MCP_TRANSPORT=http node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -22,9 +31,22 @@
   "keywords": [
     "mcp",
     "shareone",
-    "model-context-protocol"
+    "model-context-protocol",
+    "skills",
+    "agent-skills"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/online2311/shareone-mcp.git"
+  },
+  "homepage": "https://github.com/online2311/shareone-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/online2311/shareone-mcp/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^5.2.1",
