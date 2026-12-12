@@ -772,6 +772,81 @@ async function runSuite(label, client) {
       });
     }
   }
+
+  // ---- 6) account, qr, get_content, comments, delete ----
+  {
+    const who = await callTool(client, 'shareone_account', { action: 'whoami' });
+    record(`${prefix}/account/whoami`, !who.isError && who.data.valid === true, {
+      summary: summarize(who.data),
+    });
+
+    const qr = await callTool(client, 'shareone_make_qr', {
+      text: 'https://s.shareone.vip/s/live-qr',
+      format: 'svg',
+    });
+    record(
+      `${prefix}/make_qr/svg`,
+      !qr.isError && String(qr.data.output || '').includes('<svg '),
+      { summary: { version: qr.data.version, size: qr.data.size } },
+    );
+  }
+
+  if (formatShares.markdown?.share_id) {
+    const fetched = await callTool(client, 'shareone_get_content', {
+      share_ref: formatShares.markdown.share_id,
+    });
+    record(
+      `${prefix}/get_content/owner`,
+      !fetched.isError &&
+        fetched.data.download_mode === 'owner' &&
+        String(fetched.data.content || '').includes(MARKER),
+      {
+        summary: {
+          download_mode: fetched.data.download_mode,
+          bytes: fetched.data.bytes,
+          filename: fetched.data.filename,
+        },
+      },
+    );
+  }
+
+  if (passwordShare?.share_id) {
+    const pubPw = await callTool(client, 'shareone_get_content', {
+      share_ref: passwordShare.share_id,
+      password: passwordShare.password,
+      public_only: true,
+    });
+    record(
+      `${prefix}/get_content/public_password`,
+      !pubPw.isError &&
+        pubPw.data.download_mode === 'public' &&
+        String(pubPw.data.content || '').includes(MARKER),
+      { summary: { download_mode: pubPw.data.download_mode, bytes: pubPw.data.bytes } },
+    );
+  }
+
+  if (formatShares.html?.share_id) {
+    const summary = await callTool(client, 'shareone_get_comments', {
+      share_ref: formatShares.html.share_id,
+      mode: 'summary',
+    });
+    // allow_comments is false by default, so COMMENTS_DISABLED (403) is also expected.
+    const ok =
+      (!summary.isError && summary.data.total !== undefined) ||
+      (summary.isError && summary.data.error_code === 'COMMENTS_DISABLED');
+    record(`${prefix}/get_comments/summary`, ok, {
+      summary: summarize(summary.data),
+    });
+
+    const del = await callTool(client, 'shareone_delete_share', {
+      share_ref: formatShares.html.share_id,
+    });
+    record(
+      `${prefix}/delete_share/page`,
+      !del.isError && del.data.deleted === true,
+      { summary: summarize(del.data) },
+    );
+  }
 }
 
 async function runBadKeyCase(baseUrl, transportMode, port) {
