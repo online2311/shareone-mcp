@@ -1,7 +1,7 @@
 {
   "name": "@online2311/shareone-mcp",
   "version": "0.1.0",
-  "description": "Stateless ShareOne data-submit MCP server",
+  "description": "Stateless ShareOne MCP server",
   "type": "module",
   "engines": {
     "node": ">=20"

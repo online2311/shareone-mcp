@@ -1,15 +1,15 @@
 ---
 name: shareone-mcp
-description: Submit text pages, binary files, or remote sources to ShareOne via the shareone-mcp MCP server, and update share metadata. Use when publishing HTML/Markdown/text/JSON, uploading PDF/PPT/Word, binding a remote_url, refreshing a remote share, or changing password/watermark/slug/flags through MCP tools.
+description: Publish, read/download, update, delete, and manage ShareOne shares, comments, collaborators, content reviews, durable notification consumers, accounts, and QR codes via the shareone-mcp MCP server.
 ---
 
 # ShareOne MCP
 
-Teach the agent to call the **shareone-mcp** MCP tools (data-submit subset). This skill does **not** cover account binding, comments, QR codes, collaborators, download, or delete — use `sudoprivacy/shareone-skill` for those workflows.
+Stateless MCP implementation of the full ShareOne skill capability surface (`sudoprivacy/shareone-skill`), exposed as 14 cohesive tools.
 
 ## Prerequisites: configure the MCP server
 
-1. Get a ShareOne API key from your ShareOne account / dashboard (header `X-API-Key`).
+1. Set `SHAREONE_API_KEY` from your ShareOne account/dashboard (or mint a temporary guest key via `shareone_account` `action: "create_guest_key"`).
 2. Add the MCP server to the client config (Cursor / Claude Desktop / other MCP hosts):
 
 ```json
@@ -26,78 +26,67 @@ Teach the agent to call the **shareone-mcp** MCP tools (data-submit subset). Thi
 }
 ```
 
-Cursor may also set `"type": "stdio"`. Default transport is **stdio**; set `MCP_TRANSPORT=http` only for the HTTP endpoint.
+Default transport is **stdio**; set `MCP_TRANSPORT=http` only for the HTTP endpoint.
+Optional env: `SHAREONE_BASE_URL` (default `https://s.shareone.vip`).
+Anonymous/public operations (`shareone_get_content` public download, `shareone_get_comments` on open shares, `shareone_account` `create_guest_key`, and offline `shareone_make_qr`) work without `SHAREONE_API_KEY`. Every network tool also accepts an optional per-call `api_key` override.
 
-Optional env:
-
-- `SHAREONE_BASE_URL` (default `https://s.shareone.vip`)
-
-Install this skill (agents):
-
-```bash
-npx skills add online2311/shareone-mcp
-# or pin skill + agent:
-npx skills add online2311/shareone-mcp --skill shareone-mcp -a cursor -y
-```
-
-## Tool routing (pick exactly one)
+## Tool routing
 
 | Intent | Tool |
 | --- | --- |
-| Publish/update HTML, Markdown, text, or JSON as a page | `shareone_submit_data` |
-| Upload PDF / PPT / Word / other binary | `shareone_submit_binary` |
-| Create/update a `remote_url` page, or force-refresh an existing remote share | `shareone_submit_remote_source` |
-| Change password / watermark / slug / allow_comments / allow_data only | `shareone_update_metadata` |
+| Publish or update HTML, Markdown, text, or JSON page | `shareone_submit_data` |
+| Upload PDF / PPT / Word / binary file | `shareone_submit_binary` |
+| Bind/update `remote_url` page, or refresh a remote share | `shareone_submit_remote_source` |
+| Change password / watermark / slug / allow_comments / allow_data / viewer_scope only | `shareone_update_metadata` |
+| Read or download ShareOne link content (owner or public) | `shareone_get_content` |
+| Soft-delete a share (page or file) | `shareone_delete_share` |
+| Bind Word pointer or replace `.doc`/`.docx` base in place | `shareone_update_word_share` |
+| View comments, summary, incremental changes, or anchor bindings | `shareone_get_comments` |
+| Reply to comment (with mandatory stance), update status, delete, or reattach anchor | `shareone_manage_comment` |
+| List, add, or remove share collaborators | `shareone_manage_collaborators` |
+| Submit, poll/wait, or download formal content review candidates | `shareone_content_review` |
+| Register, poll, renew, ack, or release durable notification consumer leases | `shareone_poll_notifications` |
+| Validate API key (`whoami`), create guest key, or bind email | `shareone_account` |
+| Generate zero-dependency SVG/path/JSON QR code | `shareone_make_qr` |
 
 Do not re-upload content when the user only wants settings changes — use `shareone_update_metadata`.
 
-## Parameter notes
+## Key workflows & parameter rules
 
-### `shareone_submit_data`
+### Publishing & updates
+- **`shareone_submit_data`**: `format`: `html` | `markdown` | `text` | `json` (wrapped as fenced Markdown, default `data.md`). Pass `share_id` for in-place `PUT`. Default `allow_comments` is `false` on new pages; omit unspecified flags on `PUT`.
+- **`shareone_submit_binary`**: `filename` required (not `.html`/`.md`/`.txt`). Provide **exactly one** of `base64_content` or `file_path`. Uses credential → Azure/S3 direct upload → confirm, with automatic multipart fallback.
+- **`shareone_submit_remote_source`**: Pass `remote_url` to bind/rebind, or `refresh_only: true` + `share_id` to force refetch. Surfaces `REMOTE_SOURCE_BUSY` / `REMOTE_SOURCE_UNAVAILABLE` / `remote_error_code` if `remote_fetch_status` is `error` or `busy`.
+- **`shareone_update_word_share`**: For `/word/<id>` shares. Provide **exactly one** of `remote_url` (`https://<trusted-host>/word/<id>`), `file_path`, or `base64_content` + `filename` (`.doc`/`.docx`, <= 16 MiB).
 
-- `content` (string), `format`: `html` | `markdown` | `text` | `json`
-- `json` is wrapped as a fenced Markdown code block before upload; default filename `data.md`
-- Optional: `filename` (`.html` / `.md` / `.txt` only), `share_id` (in-place PUT), `custom_slug`, `password`, `watermark`, `allow_comments`, `allow_data`, `idempotency_key`, `unbind_remote`
-- Default new pages: `allow_comments` false unless the user asks for comments
-- Set `allow_data: true` only when the page needs ShareOne page-data persistence
-- Prefer `idempotency_key` for create retries to avoid duplicate shares
+### Reading & deleting shares
+- **`shareone_get_content`**: Tries owner download (`GET /api/v1/shares/{ref}/download`) when an API key is available, automatically falling back to public download (`/api/v1/public-download`, using `POST` when `password` is supplied) on `401`/`403`/`404` or when `public_only: true`. If `remote_source_url` / `edit_hint: "EDIT_AT_SOURCE"` is returned, edit at the source rather than overwriting the cache.
+- **`shareone_delete_share`**: Soft-deletes via `DELETE /api/v1/pages/{ref}` (works for both pages and files). Check `cascaded_pointers` in the response and inform the user of any invalidated pointer links.
 
-### `shareone_submit_binary`
+### Viewing & processing comments
+- **View only** (`shareone_get_comments`): Do **not** modify source files or comment statuses unless the user explicitly asks to process comments. Supports `mode`: `list` (default, strips bulky `highlighter_data` unless `include_highlighter_data: true`), `summary`, `changes` (`cursor`, `limit`), and `anchor_bindings` (`comment_id`).
+- **Process feedback loop** (owner API key required):
+  1. Claim before editing: `shareone_manage_comment` `action: "update_status"`, `status: "in_progress"`.
+  2. Fetch source via `shareone_get_content` and check `remote_source_url`.
+  3. Update in place: `shareone_submit_data` with `share_id` (or update source repo + `shareone_submit_remote_source` `refresh_only: true`). Never create a new share when fixing comments.
+  4. Reply with mandatory `state` via `shareone_manage_comment` `action: "reply"`:
+     - `resolved-agree`: understood, agreed, and fixed (`resolved`)
+     - `open-disagree`: disagreed with explanation (keeps `open` — never unilaterally `dismiss` a valid disagreement)
+     - `open-need-input`: blocked or needs human clarification (keeps `open`)
+  5. Only `dismiss` irrelevant/spam comments after explicit owner confirmation.
+  6. Only use `reattach_anchor` when the user explicitly selected and confirmed a replacement target (`expected_revision`, `replacement`).
 
-- `filename` required (must **not** be `.html`/`.md`/`.txt`)
-- Provide **exactly one** of `base64_content` or `file_path`
-  - Agent/cloud without local disk access → `base64_content`
-  - Local file on the MCP host → `file_path`
-- Optional: `content_type`, `password`, `watermark`, `custom_slug`, `idempotency_key`
-
-### `shareone_submit_remote_source`
-
-- Create/update: pass `remote_url` (and optional `share_id` to rebind)
-- Refresh only: `refresh_only: true` **and** `share_id` (no `remote_url` required)
-- Optional sharing flags same as page create
-
-### `shareone_update_metadata`
-
-- `share_ref`: share id, slug, or full ShareOne URL
-- `resource_type`: `auto` (default) | `page` | `file`
-- At least one of: `password`, `watermark`, `custom_slug`, `allow_comments`, `allow_data`
-- Empty string for `password` / `watermark` clears that setting
+### Collaborators, content review, notifications, account, QR
+- **`shareone_manage_collaborators`**: `action`: `list` | `add` | `remove` with ShareOne `usernames` (not API keys).
+- **`shareone_content_review`**: When publishing returns `CONTENT_REVIEW_REQUIRED`, `submit` an immutable `remote_url` candidate, then `get` or `wait` (up to 300s per call; repeat if `wait_timed_out: true`), or `download_content`.
+- **`shareone_poll_notifications`**: Stateless consumer lease API (`register` → `poll` → `renew`/`ack`/`release`). By default `poll` filters `events` to `actor_role === "visitor"` (set `all_actors: true` for all).
+- **`shareone_account`**: `whoami` (`GET /api/v1/me`), `create_guest_key` (`POST /api/v1/agent-guest-key`, returns key without writing local files), `send_bind_code`, `verify_bind_code` (6-digit code).
+- **`shareone_make_qr`**: Local zero-dependency QR encoder (`svg`, `path`, `json`). Generates viewBox-only SVG with no external dependencies.
 
 ## Error handling
 
-Tools return `isError: true` with JSON body when ShareOne fails. Surface `error_code` and `detail` to the user; do not invent success URLs.
+Tools return `isError: true` with JSON body containing `error_code` and `detail` (and `retry_after` when present). Surface `error_code` and `detail` directly; do not invent success URLs.
 
-Common codes (non-exhaustive):
+## Intentionally omitted (stateless MCP boundary)
 
-- `BAD_REQUEST` / channel misuse (wrong tool or extension)
-- `PAYLOAD_TOO_LARGE` (text page UTF-8 limit 16 MiB)
-- `CONTENT_REVIEW_REQUIRED` / content rejected — keep existing share; do not bypass
-- `NO_SETTINGS_PROVIDED` — metadata call with no fields
-- `NOT_REMOTE_BOUND` — refresh on a non-remote share
-- Auth / rate-limit errors — check `SHAREONE_API_KEY` and retry policy
-
-On success, use the returned `share_url` / `share_id` as-is; do not hand-build public links.
-
-## Out of scope
-
-Account bind, guest keys, comments, QR, collaborators, download, delete share, Sudowork — not provided by this MCP. Point users to the full ShareOne skill when needed.
+Local stateful files (`.shareone_credentials`, `.shareone_active_task`, `.shareone_history.json`), Sudowork local auth-proxy integration, and long-running `scode` watcher daemon spawning are intentionally omitted from this stateless MCP server.
